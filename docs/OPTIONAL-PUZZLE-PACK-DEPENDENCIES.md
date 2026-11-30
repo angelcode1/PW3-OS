@@ -1,5 +1,10 @@
 # Future optional puzzle pack — Alpine/PW3-OS dependency reservation
 
+The integrated Alpine candidate now builds the seven listed puzzle and chess
+titles alongside Memory Match. See the [offline games and image build
+instructions](../build/pw3os/README.md#offline-games-and-image-builds). The
+November 3 reservation below describes the separate historical R13 research stage.
+
 **2026-11-03 • PLANNING ONLY • no implementation, binaries, firmware writes or stage changes • `NOT_BOOTABLE`.**
 
 This document records a **possible future feature** requested for the separate independent Kindle PW3 Alpine userspace. It must **not** be interpreted as evidence that the R13 staged rootfs, R26 inventory, KOReader application or R40 trace currently contains these puzzle programs. They are not part of the current required-core closure or the 347 observed-open regular files. Preserve unobserved files without guessing they are expendable; future feature-specific files would need their own content and runtime evidence before being classified.

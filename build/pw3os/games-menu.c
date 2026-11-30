@@ -1,57 +1,77 @@
-/* PW3-OS Games folder. Inkwell's e-ink drawing and input API, PW3-OS own games.
- * No upstream Inkwell games are linked or launched.
- */
+/* Games folder for the PW3 Alpine Home. */
 #include "ui.h"
 #include <signal.h>
+#include <limits.h>
 #include <sys/wait.h>
-#include <unistd.h>
 
-static int top, cellh, cellw;
-static void draw_choice(int y, const char *name, const char *detail) {
-    fill(56, y, W - 112, cellh - 24, WHITE);
-    frame(56, y, W - 112, cellh - 24, 4, 0x44);
-    text_center(&f_ui_bold, 56, W / 2, y + 34, name, BLACK);
-    text_center(&f_ui, 31, W / 2, y + 113, detail, 0x40);
+typedef struct { const char *name, *binary, *mode; } Game;
+static const Game games[] = {
+    {"Memory Match","pw3-puzzles","match"}, {"Sudoku","pw3-puzzles","sudoku"},
+    {"Arithmetic Cages","pw3-pocket","cages"}, {"Mini Crosswords","pw3-pocket","crossword"},
+    {"Mahjong Solitaire","pw3-pocket","mahjong"}, {"Solo Tiles","pw3-pocket","solo"},
+    {"Word Tiles","pw3-pocket","words"}, {"Chess","pw3-chess",NULL},
+};
+#define GAME_COUNT ((int)(sizeof games / sizeof games[0]))
+static rect choices[GAME_COUNT], back;
+static char game_directory[PATH_MAX] = "/usr/local/bin";
+
+static int use_sibling_games(void) {
+    ssize_t n = readlink("/proc/self/exe", game_directory, sizeof game_directory);
+    if (n < 1 || n >= (ssize_t)sizeof game_directory) return 0;
+    game_directory[n] = 0;
+    char *slash = strrchr(game_directory, '/');
+    if (!slash) return 0;
+    *slash = 0;
+    return 1;
 }
-static void draw_menu(void) {
-    top = H / 4;
-    cellh = (H - top - 190) / 2;
-    cellw = W - 112;
-    fill(0, 0, W, H, WHITE);
-    text_center(&f_ui_bold, 72, W / 2, 65, "Games", BLACK);
-    text_center(&f_ui, 32, W / 2, 165, "Choose a puzzle", 0x55);
-    draw_choice(top, "Memory Match", "Find eight matching pairs");
-    draw_choice(top + cellh, "Sudoku", "Fill the 9 x 9 number grid");
-    frame(56, H - 120, cellw, 85, 3, 0x55);
-    text_center(&f_ui_bold, 37, W / 2, H - 101, "Back to Home", BLACK);
+static void draw_menu(const char *status) {
+    fill(0,0,W,H,WHITE);
+    text_center(&f_ui_bold,72,W/2,60,"Games",BLACK);
+    text_center(&f_ui,32,W/2,165,status,BLACK);
+    int width = (W-136)/2, height = (H-435)/4;
+    for (int i=0;i<GAME_COUNT;++i) {
+        choices[i]=(rect){56+i%2*(width+24),250+i/2*height,width,height-22};
+        pill(choices[i],games[i].name,0);
+    }
+    back=(rect){56,H-132,W-112,86};
+    pill(back,"Back to Home",0);
     flip();
 }
-static void launch(const char *game) {
-    pid_t pid = fork();
-    if (pid == 0) {
+static int launch(const Game *game) {
+    char path[PATH_MAX];
+    if (snprintf(path,sizeof path,"%s/%s",game_directory,game->binary) >= (int)sizeof path)
+        return 0;
+    pid_t pid=fork();
+    if (!pid) {
         setsid();
-        execl("/usr/local/bin/pw3-puzzles", "pw3-puzzles", game, (char *)0);
+        execl(path,game->binary,game->mode,(char *)0);
         _exit(127);
     }
-    if (pid > 0) {
-        int st;
-        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-    }
-    input_drain();
-    draw_menu();
+    if (pid<0) return 0;
+    int status;
+    while (waitpid(pid,&status,0)<0) if (errno!=EINTR) return 0;
+    return WIFEXITED(status) && WEXITSTATUS(status)==0;
 }
-int main(void) {
-    signal(SIGCHLD, SIG_DFL);
+int main(int argc,char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--list")) {
+        for (int i=0;i<GAME_COUNT;++i) puts(games[i].name);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1],"--portable")) {
+        if (!use_sibling_games()) return 1;
+    } else if (argc != 1) return 2;
+    signal(SIGCHLD,SIG_DFL);
     if (fb_open() || fonts_load()) return 1;
-    input_open();
-    draw_menu();
+    input_open(); draw_menu("Choose a game");
     for (;;) {
-        event e = input_wait(60000);
-        if (e.type == EV_POWER) return 0;
-        if (e.type != EV_TAP) continue;
-        if (e.ux < 56 || e.ux > W - 56) continue;
-        if (e.uy >= H - 120) return 0;
-        if (e.uy >= top && e.uy < top + cellh - 24) launch("match");
-        else if (e.uy >= top + cellh && e.uy < top + 2 * cellh - 24) launch("sudoku");
+        event e=input_wait(60000);
+        if (e.type==EV_POWER) return 0;
+        if (e.type!=EV_TAP) continue;
+        if (hit(back,e.ux,e.uy)) return 0;
+        for (int i=0;i<GAME_COUNT;++i) if (hit(choices[i],e.ux,e.uy)) {
+            int ok=launch(&games[i]);
+            input_drain(); draw_menu(ok?"Choose a game":"Game exited with an error.");
+            break;
+        }
     }
 }

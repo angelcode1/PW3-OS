@@ -2,9 +2,9 @@ PW3-OS Alpine 3.24.3 image — direct integration candidate
 =========================================================
 Built from the official Alpine 3.24.3 armv7 minirootfs, Inkwell v1.2.0
 MIT-licensed e-ink UI/network design, the PW3-OS BibleReader source on
-feature/pw3-bible-reader, KOReader kindlepw2 v2026.07.1, and original
-PW3-OS Memory Match and Sudoku code. NO Inkwell games, Doom, Minecraft,
-Chess, Quill, or models are included.
+feature/pw3-bible-reader, KOReader kindlepw2 v2026.07.1, and eight offline
+games. Chess uses the Inkwell engine. Word validation uses the bundled ENABLE
+dictionary. Select Games on the Alpine Home screen.
 
 BUILD STATUS AND TESTING
 ------------------------
@@ -30,24 +30,25 @@ DEVICE STAGING — ATTENDED AND REVERSIBLE
 1. Before touching any running boot script, verify the existing Batch 4.4
    post-boot log reports a clean ext3/loop release and port 2223 firewall
    rule removal. Do not proceed after uncertain cleanup.
-2. Verify local SHA256SUMS. Copy ONLY alpine-os.img to
-   /mnt/base-us/pw3os/ via stock USB mass storage, eject safely.
-   The image is separate from the known-good alpine.img and alpine-debug.img.
-3. Over stock SSH, copy only pw3os-boot-once.sh as
-   /mnt/base-us/pw3os/pw3os-boot-once.sh.candidate; compare local/remote
-   SHA-256; do not overwrite ATTENDED-LIVE-ALPINE.sh automatically.
-4. Copy your EXISTING public SSH key (not the private key) from your Mac
-   to /mnt/base-us/pw3os/authorized_keys, preserving your working wifi.conf.
-   Never put credentials into GitHub Actions or the public repository.
-5. Only after independently verifying images, mount-helper, logs and stock
-   fallback, back up ATTENDED-LIVE-ALPINE.sh and substitute the candidate.
-   Rename/adjust the new SHA256 manifest to alpine-os.img and verify it.
-   The installed Upstart hook remains ONE-SHOT and consumes BOOT_ALPINE_ONCE.
-6. First boot is an ATTENDED full Alpine UI session. When the launcher exits,
-   the wrapper must release every mount/loop and remove its temporary port
-   2223 firewall rule; uncertain cleanup must not continue stock startup.
-   After a successful one-shot run, the next reboot returns to stock unless
-   explicitly rearmed. Do NOT remove Amazon partitions or boot files.
+2. Verify the archive checksums on the host. Preserve the known-good stock
+   startup path and a separate copy of each working runner, helper and image.
+   The candidate expects alpine-os.img.sha256 and DEBUG_MOUNT_BRIDGE.sha256,
+   both generated alongside the corresponding binaries. Keep matched sets.
+3. Missing wifi.conf, or a file named OFFLINE under /mnt/base-us/pw3os,
+   selects offline Home. Keys and a Wi-Fi network are optional. An offline
+   trial will have no SSH session. Plan the attended way back before arming.
+4. The stock Upstart hook consumes BOOT_ALPINE_ONCE. That installed hook is
+   external to this bundle. Confirm it consumes the trigger before running
+   the candidate, verify independent stock recovery and keep the known-good
+   boot path accessible. The bundle contains no hook installer.
+5. The candidate verifies the entire image before attaching it writable.
+   Mounting or using ext3 can change its digest. A subsequent run may reject
+   that image. Retain a pristine, independently verified copy. Never replace
+   an expected digest simply to clear an integrity failure.
+6. The runner returns control to stock after verified cleanup, including on
+   Home exit or a failed session. Uncertain detach/unmount blocks handback.
+   Power loss, stock cold-boot fallback, and real panel/input timing still
+   require device evidence. Keep the original firmware and recovery intact.
 
 RUNTIME
 -------
@@ -55,8 +56,15 @@ PW3-OS graphical menu, ordered in three columns:
 Bible | KOReader | Games
 Wi-Fi | Settings
 Terminal is inside Settings. Notes removed.
-Games opens our Memory Match and Sudoku applications. The current userstore wifi.conf and authorized_keys
-are loaded at boot. Dropbear listens on wlan0:2223 (public-key-only).
+Games opens Memory Match, Sudoku, Arithmetic Cages, Mini Crosswords, Mahjong
+Solitaire, Solo Tiles, Word Tiles or Chess. Games and their content are local.
+When configured, Wi-Fi starts in parallel with Home. The stock runner may
+load the driver before entering Alpine. Key-only SSH on port 2223 additionally
+requires authorized_keys and a successful temporary wlan0 firewall rule.
+PW3_BOOT_UPTIME markers record preflight, image hash start/end, Alpine entry
+and Home dispatch. These are seconds since kernel boot. The first e-ink frame
+must be measured separately. Remove the OFFLINE file to allow configured Wi-Fi
+on a later one-shot session.
 Persistent init logs: /mnt/base-us/pw3os/logs/alpine-own-init.log
 Heartbeats: /mnt/base-us/pw3os/logs/heartbeat.log
 Upstart runner logs: /mnt/base-us/pw3os/boot-once.log
@@ -92,7 +100,7 @@ against stock firmware or assume it enables screen writes. Its optional
 --read-only /dev/fb0 mode is for a later explicitly attended test. No automatic
 display tests or physical firmware writes are required by this bundle.
 
-NETSURF TESTING BEFORE ANY FURTHER GAMES WORK
+SEPARATE NETSURF TESTING
 ---------------------------------------------
 The GitHub Actions workflow codex-netsurf-offscreen.yml produces Xvfb screenshots
 of ARMv7 NetSurf actually rendering local HTML/CSS. Its screenshot artifact is
@@ -108,5 +116,5 @@ has NO VISIBLE DISPLAY OUTPUT; see the included README-NETSURF-TRIAL.txt.
 
 The standalone test bundle does not install a Browser tile. Physical Kindle
 EPDC refresh, touch, navigation, suspend and exit-to-Home are still blocked
-pending attended tests. Do not interpret a passing QEMU screenshot as on-device
-browser support or start adding games changes on that basis.
+pending attended tests. QEMU screenshots exercise the software rendering path. Physical browser
+input and panel behavior require an attended test.

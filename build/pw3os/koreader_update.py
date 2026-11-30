@@ -271,7 +271,7 @@ def stage():
     # Keep the compressed archive on the userstore until switch is healthy.
 
 def link_current(target):
-    tmp = Path("/opt/.koreader-next")
+    tmp = CURRENT.with_name(".koreader-next")
     if tmp.exists() or tmp.is_symlink():
         tmp.unlink()
     os.symlink(str(target), tmp)

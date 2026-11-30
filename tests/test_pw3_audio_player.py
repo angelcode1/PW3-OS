@@ -34,7 +34,7 @@ class AudioPlayerTests(unittest.TestCase):
             path.write_text("csb\t51\t1\tedl://bad\n"
                             "kjv\t51\t1\thttps://media.example.org/audio.mp3\n"
                             "breathe\t1\t1\thttps://media.example.org/ot.mp3\n")
-            with patch.object(audio, "MANIFEST", path):
+            with patch.object(audio, "MANIFEST", path), patch.object(audio, "resolve_stream", return_value=None):
                 self.assertIsNone(audio.find_audio("csb", 51, 1))
                 self.assertEqual(audio.find_audio("kjv", 51, 1),
                                  "https://media.example.org/audio.mp3")

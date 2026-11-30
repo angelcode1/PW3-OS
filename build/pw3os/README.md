@@ -33,12 +33,12 @@ On `feature/pw3-bible-reader`, push changes to this directory to trigger CI. Aft
 
 - PW3-OS BibleReader: repository C app, public offline WEB/KJV/ASV, optional richer local Life Bible content
 - KOReader: official KindlePW2 bundle, plus optional local dual-libc runtime
-- **Games folder** with our Memory Match and Sudoku; future games can be added to this chooser
+- **Games folder** with Memory Match, Sudoku, Arithmetic Cages, Mini Crosswords, Mahjong Solitaire, Solo Tiles, Word Tiles and Chess
 - Home order: Bible, KOReader, Games / Wi-Fi, Settings. Terminal is inside Settings.
 - Inkwell-derived essential utilities: home launcher, Wi-Fi, settings (including Terminal), terminal binary, splash (MIT attribution)
 - Alpine Wi-Fi (`wpa_supplicant`), Dropbear SSH on 2223, persistent logs in userstore
 
-**No Inkwell Doom, Minecraft, Chess, TriKing, Quill or upstream game files.**
+Chess uses the pinned MIT Inkwell engine. The other games use PW3-OS code.
 
 ## Boot/recovery
 
@@ -48,7 +48,7 @@ Upstream references: [Inkwell v1.2.0](https://github.com/pragyaangaur/Inkwell/tr
 
 ## Live application overlay
 
-GitHub Actions publishes `pw3os-apps-overlay` with `apps`, `pw3-games`, `pw3-koreader`, and `settings`. Deploy to the **running** Alpine system over SSH (port 2223) after backing up `/etc/own/apps` and `/usr/local/bin/pw3-koreader`. Change the menu by restarting home, or at next boot. The Games chooser returns to itself when either puzzle exits. The KOReader launcher now executes its Lua runtime directly rather than Amazon's cvm/msg startup wrapper; runtime ABI support still needs device evidence. Never deploy this overlay over stock SSH into an unmounted Alpine image.
+GitHub Actions publishes `pw3os-apps-overlay` with the complete game set (`pw3-games`, `pw3-puzzles`, `pw3-pocket`, `pw3-chess`) and the other app updates. Deploy to the **running** Alpine system over SSH (port 2223) after backing up `/etc/own/apps` and `/usr/local/bin/pw3-koreader`. Change the menu by restarting home, or at next boot. The Games chooser returns to itself when either puzzle exits. The KOReader launcher now executes its Lua runtime directly rather than Amazon's cvm/msg startup wrapper; runtime ABI support still needs device evidence. Never deploy this overlay over stock SSH into an unmounted Alpine image.
 
 ## Menu simplification
 
@@ -75,3 +75,28 @@ and its dependency closure inside the **full** image, but only permits a
 RAM-surface offscreen test until a physical PW3 EPDC/input adapter is verified.
 The optional read-only framebuffer probe is not launched automatically.
 See [Codex browser implementation](../../docs/CODEX-BROWSER-IMPLEMENTATION.md).
+
+
+## Offline games and image builds
+
+The game sources, drawing headers, clue packs and compressed ENABLE dictionary
+are in the checkout. With Zig 0.14.1, Python 3 and file available locally, run
+`python3 build/pw3os/game_build.py --output out/games`. On an ARM emulator,
+run `qemu-arm out/games/pw3-games --list` and run each of pw3-puzzles,
+pw3-pocket and pw3-chess with `--selftest`. Self-tests use a temporary directory.
+
+To rebuild the full image offline, keep the builder image and a snapshot of its
+external inputs. The one-time online command is
+`python3 build/pw3os/prepare_image_inputs.py /absolute/path/to/inputs`.
+Alternatively, extract a prepared inputs archive. Load the existing
+`pw3os-alpine-builder:0.14.1` Docker image on the build host and run
+`PW3_OFFLINE_INPUTS=/absolute/path/to/inputs sh build/pw3os/build-mac.sh`.
+This mode verifies each file against inputs.json and uses Docker with networking
+disabled. Keep the manifest with a trusted copy of the archive. The optional
+private KOReader compatibility runtime can be supplied locally through PW3_STAGE.
+
+A missing wifi.conf starts an offline graphical session. An empty file named
+OFFLINE beside wifi.conf also selects offline operation while preserving the
+saved credentials. Local LAN Wi-Fi and key-only SSH are optional. The debug
+SSH trial still requires Wi-Fi. See README-DEPLOY.txt for timing markers and
+the boundary between filesystem checks and a hardware recovery test.

@@ -86,6 +86,8 @@ jobs:
             -v "$PWD/build/pw3os/browser-smoke.html:/fixture.html:ro" \
             alpine:3.24 sh -ec '
               apk add --no-cache netsurf-framebuffer font-dejavu
+              /payload/pw3-games --list
+              for game in pw3-puzzles pw3-pocket pw3-chess; do /payload/$game --selftest; done
               /payload/codex-browser-panel-fast --selftest
               mkdir -p /usr/share/codex /run/codex-browser
               cp /fixture.html /usr/share/codex/browser-smoke.html
@@ -137,6 +139,9 @@ jobs:
             out/pw3os/codex-browser-panel-preview
             out/pw3os/codex-browser-touch-probe
             out/pw3os/pw3-games
+            out/pw3os/pw3-puzzles
+            out/pw3os/pw3-pocket
+            out/pw3os/pw3-chess
             out/pw3os/pw3-koreader
             out/pw3os/settings
             out/pw3os/codex-browser

@@ -11,7 +11,8 @@ class TestBuild(unittest.TestCase):
             self.assertTrue((BUILD/name).is_file(),name)
     def test_games_are_ours_not_inkwell(self):
         s=(BUILD/'build_image.py').read_text()
-        self.assertIn("'pw3-puzzles'",s)
+        from game_build import GAME_SOURCES
+        self.assertIn("pw3-puzzles",GAME_SOURCES)
         self.assertNotIn("'chess','doom'",s)
         for banned in ('build-doom.sh','build-llm.sh','build-ui.sh'):
             self.assertNotIn("run('sh',upstream/'"+banned,s)
@@ -43,7 +44,8 @@ class TestBuild(unittest.TestCase):
         self.assertNotIn('Terminal|terminal|/usr/local/bin/term',s)
         self.assertIn("'settings_submenu':['Terminal'",s)
         self.assertNotIn('Memory Match|cube|/usr/local/bin/pw3-puzzles match',s)
-        self.assertIn("games-menu.c",s)
+        from game_build import GAME_SOURCES
+        self.assertEqual(GAME_SOURCES["pw3-games"], "games-menu.c")
         launcher=(BUILD/'pw3-koreader-managed.sh').read_text()
         self.assertIn('KO_HOME=/mnt/us/pw3os/koreader-data',launcher)
         self.assertIn('python3 "$MANAGER" activate',launcher)

@@ -23,9 +23,7 @@ static void match_deck(unsigned char deck[16], unsigned seed) {
         unsigned char v=deck[i]; deck[i]=deck[j]; deck[j]=v;
     }
 }
-#ifdef PW3_HOST_TEST
-int main(int argc, char **argv) {
-    if (argc != 2 || strcmp(argv[1],"--selftest")) return 2;
+static int logic_test(void) {
     if (strlen(sudoku_puzzle)!=81 || strlen(sudoku_solution)!=81) return 3;
     for (int i=0;i<81;i++) if (sudoku_fixed(i) && sudoku_puzzle[i]!=sudoku_solution[i]) return 4;
     if (!sudoku_correct(sudoku_solution) || sudoku_correct(sudoku_puzzle)) return 5;
@@ -34,6 +32,10 @@ int main(int argc, char **argv) {
     for (int i=0;i<16;i++) { if (d[i]>7) return 6; count[d[i]]++; }
     for (int i=0;i<8;i++) if(count[i]!=2)return 7;
     puts("RESULT: PW3OS_MEMORY_MATCH_AND_SUDOKU_LOGIC_PASS"); return 0;
+}
+#ifdef PW3_HOST_TEST
+int main(int argc, char **argv) {
+    return argc == 2 && !strcmp(argv[1],"--selftest") ? logic_test() : 2;
 }
 #else
 #include "ui.h"
@@ -68,7 +70,7 @@ static void draw_match(void) {
 static void draw_sudoku(void) {
     fill(0,0,W,H,WHITE);
     text_center(&f_ui_bold,55,W/2,32,"Sudoku",BLACK);
-    text_center(&f_ui,28,W/2,100,"Tap a square, then choose a digit",BLACK);
+    text_center(&f_ui,28,W/2,100,status_message ? (status_message==2 ? "Solved!" : "Keep going") : "Tap a square, then choose a digit",BLACK);
     int tile=(W-40)/9, ox=20, oy=174;
     for(int i=0;i<81;i++) {
         int x=ox+(i%9)*tile,y=oy+(i/9)*tile;
@@ -87,10 +89,10 @@ static void draw_sudoku(void) {
     button(20,by+110,(W-60)/3,90,"Clear");
     button(30+(W-60)/3,by+110,(W-60)/3,90,"Check");
     button(40+2*(W-60)/3,by+110,(W-60)/3,90,"Exit");
-    if(status_message) text_center(&f_ui,32,W/2,by+235,status_message==2?"Solved!":"Keep going",BLACK);
     flip();
 }
 int main(int argc,char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--selftest")) return logic_test();
     sudoku_mode=(argc>1 && strcmp(argv[1],"sudoku")==0);
     if (fb_open() || fonts_load()) return 1;
     input_open();
@@ -106,10 +108,11 @@ int main(int argc,char **argv) {
         if(sudoku_mode) {
             int tile=(W-40)/9, ox=20, oy=174;
             int by=oy+9*tile+40;
+            status_message=0;
             if(y>=oy && y<oy+9*tile && x>=ox && x<ox+9*tile) {
                 int col=(x-ox)/tile,row=(y-oy)/tile;
                 selected=row*9+col;
-            } else if(y>=by && y<by+74) {
+            } else if(y>=by && y<by+74 && x>=16 && x<16+9*((W-32)/9)) {
                 int digit=(x-16)/((W-32)/9);
                 if(selected>=0 && !sudoku_fixed(selected) && digit>=0 && digit<9) board[selected]=(char)('1'+digit);
             } else if(y>=by+110 && y<by+200) {
@@ -124,7 +127,7 @@ int main(int argc,char **argv) {
                 if(x>=W/2)return 0;
                 memset(matched,0,sizeof matched); a=b=-1;win=turns=0;
                 match_deck(deck,(unsigned)time(0));
-            } else if(y>=top && y<top+4*sz) {
+            } else if(x>=34 && x<34+4*sz && (x-34)%sz<sz-gap && y>=top && y<top+4*sz && (y-top)%sz<sz-gap) {
                 int col=(x-34)/sz,row=(y-top)/sz;
                 if(col>=0&&col<4&&row>=0&&row<4) {
                     int i=row*4+col;

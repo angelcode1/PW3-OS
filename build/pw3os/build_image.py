@@ -14,6 +14,8 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from offline_inputs import local_input
+from game_build import GAME_SOURCES, GAME_TITLES, build_games
 from settings_integration import patch_settings
 from codex_home import patch_codex_home
 from codex_frontpage import patch_codex_frontpage
@@ -49,6 +51,11 @@ def sha256(path):
 
 def download(url, path, expected=None):
     path=Path(path)
+    cached = local_input(url)
+    if cached is not None:
+        if expected and sha256(cached).lower() != expected.lower():
+            raise RuntimeError(f'Checksum mismatch for {cached.name}')
+        return cached
     if not path.is_file():
         print('DOWNLOAD',url,flush=True)
         path.parent.mkdir(parents=True,exist_ok=True)
@@ -62,8 +69,12 @@ def download(url, path, expected=None):
 
 
 def official_hash(url):
-    with urllib.request.urlopen(url+'.sha256',timeout=30) as src:
-        text=src.read(2048).decode('ascii')
+    cached = local_input(url+'.sha256')
+    if cached:
+        text=cached.read_text(encoding='ascii')
+    else:
+        with urllib.request.urlopen(url+'.sha256',timeout=30) as src:
+            text=src.read(2048).decode('ascii')
     match=re.search(r'\b([a-fA-F0-9]{64})\b',text)
     if not match: raise RuntimeError('Missing official Alpine checksum')
     return match.group(1)
@@ -91,10 +102,10 @@ def safe_zip_extract(archive, target):
                 path.chmod(current | (perms & 0o111))
 
 
-def install_pkgs(work,root,upstream):
+def resolve_pkgs(work,upstream,fetch=download):
     idx=[]
     for repo in ('main','community'):
-        archive=download(f'{ALPINE}/{repo}/armv7/APKINDEX.tar.gz',work/f'APKINDEX-{repo}.tar.gz')
+        archive=fetch(f'{ALPINE}/{repo}/armv7/APKINDEX.tar.gz',work/f'APKINDEX-{repo}.tar.gz')
         with tarfile.open(archive,'r:gz') as tar:
             raw=tar.extractfile('APKINDEX').read()
         fn=work/f'APKINDEX.{repo}'
@@ -105,6 +116,11 @@ def install_pkgs(work,root,upstream):
     packages=[x for x in res.splitlines() if x.strip()]
     if len(packages)<len(PKGS)//2: raise RuntimeError('Suspiciously small APK dependency closure')
     verify_netsurf_closure(idx,packages)
+    return packages
+
+
+def install_pkgs(work,root,upstream):
+    packages=resolve_pkgs(work,upstream)
     for rp in packages:
         repo,name=rp.split('/',1)
         pkg=download(f'{ALPINE}/{repo}/armv7/{name}.apk',work/'apks'/f'{name}.apk')
@@ -219,14 +235,15 @@ def install_bible(repo,work,root,life_apk):
 
 def install_codex_core(repo,work,root):
     upstream=work/'codex-ui-upstream'
-    run('git','clone','-q','--no-checkout','https://github.com/pragyaangaur/Inkwell.git',upstream)
+    ui_source = 'https://github.com/pragyaangaur/Inkwell.git'
+    run('git','clone','-q','--no-checkout',local_input(ui_source) or ui_source,upstream)
     run('git','checkout','-q',CODEX_UI_UPSTREAM_REF,cwd=upstream)
     # ui.h includes "sleep.h" from its own directory. Patch the pinned
     # checkout header directly so Home and every other screen share the same
     # Codex sleep wording; never alter the actual suspend/wake implementation.
     sleep_header=upstream/'src/ui/sleep.h'
     sleep_header.write_text(patch_codex_sleep(sleep_header.read_text()))
-    apps=('home','wifi','settings','term','splash')  # No Notes or upstream games
+    apps=('home','wifi','settings','term','splash')  # Core Home utilities
     bindir=root/'usr/local/bin';bindir.mkdir(parents=True,exist_ok=True)
     for name in apps:
         source=upstream/'src/ui'/f'{name}.c'
@@ -241,19 +258,18 @@ def install_codex_core(repo,work,root):
         source=patched
         crosscompile(source,bindir/name,extra=('-I'+str(upstream/'src/ui'),
                      '-I'+str(upstream/'third_party/stb')))
-    crosscompile(repo/'build/pw3os/puzzles.c',bindir/'pw3-puzzles',
-                 extra=('-I'+str(upstream/'src/ui'),'-I'+str(upstream/'third_party/stb')))
-    crosscompile(repo/'build/pw3os/games-menu.c',bindir/'pw3-games',
-                 extra=('-I'+str(upstream/'src/ui'),'-I'+str(upstream/'third_party/stb')))
+    build_games(repo, bindir, crosscompile)
     fonts=root/'usr/share/fonts/inkwell';fonts.mkdir(parents=True,exist_ok=True)
     for f in (upstream/'fonts').glob('*.ttf'):shutil.copy2(f,fonts/f.name)
     for f in (upstream/'fonts').glob('*.txt'):shutil.copy2(f,fonts/f.name)
     license_dir=root/'usr/share/licenses/pw3os';license_dir.mkdir(parents=True,exist_ok=True)
     shutil.copy2(upstream/'LICENSE',license_dir/'Codex-UI-Upstream-MIT.txt')
+    for notice in ("README-enable2k.txt", "Inkwell-LICENSE.txt"):
+        shutil.copy2(repo/"build/pw3os/games"/notice, license_dir/notice)
     config=root/'etc/own';config.mkdir(parents=True,exist_ok=True)
     shutil.copy2(upstream/'src/rootfs/etc/own/udhcpd.conf',config/'udhcpd.conf')
     (config/'name').write_text('Codex\n')
-    (config/'apps').write_text("# Codex home — Terminal is in Settings; no Notes or upstream games.\nBible|book|/opt/pw3-bible/run-kindle.sh\nKOReader|book|/usr/local/bin/pw3-koreader\nGames|cube|/usr/local/bin/pw3-games\nWi-Fi|wifi|/usr/local/bin/wifi\nSettings|gear|/usr/local/bin/settings\n")
+    (config/'apps').write_text("# Codex home — Terminal is in Settings; games are in the Games folder.\nBible|book|/opt/pw3-bible/run-kindle.sh\nKOReader|book|/usr/local/bin/pw3-koreader\nGames|cube|/usr/local/bin/pw3-games\nWi-Fi|wifi|/usr/local/bin/wifi\nSettings|gear|/usr/local/bin/settings\n")
     # Keep upstream license and source provenance while branding the built UI.
     # Source-level path replacements can be added later without importing games.
     return upstream
@@ -281,6 +297,9 @@ def package_netsurf_trial(repo, root, destination):
 def assemble_runner(repo,output):
     src=(repo/'build/pw3os/pw3os-boot-once.sh').read_text()
     assert 'alpine-debug.img' in src and 'timeout -t 330' in src
+    if src.count('SESSION=debug') != 1:
+        raise RuntimeError('Boot session selector missing or duplicated')
+    src=src.replace('SESSION=debug', 'SESSION=primary')
     src=src.replace('alpine-debug.img','alpine-os.img')
     src=src.replace('"$BB" timeout -t 330 "$BB" chroot "$R" /bin/sh /mnt/us/pw3os/PW3-DEBUG-INIT-WIFI42.sh --run',
                     '"$BB" chroot "$R" /sbin/own-init')
@@ -289,14 +308,16 @@ def assemble_runner(repo,output):
                     'RESULT: PW3OS_PRIMARY_SESSION_CLEANLY_RELEASED')
     src=src.replace('RESULT: ALPINE_SSH_DEBUG_SESSION_ERROR_RC=',
                     'RESULT: PW3OS_PRIMARY_SESSION_ERROR_RC=')
-    (output/'pw3os-boot-once.sh').write_text(src)
+    runner=output/'pw3os-boot-once.sh'
+    runner.write_text(src)
+    runner.chmod(0o755)
 
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
-    repo=Path('/repo')
+    repo=Path(__file__).resolve().parents[2]
     out=args.output
     out.mkdir(parents=True,exist_ok=True)
     if list(out.iterdir()):
@@ -388,9 +409,10 @@ def main():
             '-E','root_owner=0:0','-d',root,img,f'{size}M')
         run('e2fsck','-fn',img,acceptable=(0,))
         # Small on-device overlay: deploy via Alpine SSH without replacing the 768-MiB image.
+        for name in GAME_SOURCES:
+            shutil.copy2(root/'usr/local/bin'/name, out/name)
         for source,destination in ((root/'etc/own/apps',out/'apps'),
                                    (root/'usr/local/bin/home',out/'home'),
-                                   (root/'usr/local/bin/pw3-games',out/'pw3-games'),
                                    (root/'usr/local/bin/pw3-koreader',out/'pw3-koreader'),
                                    (root/'usr/local/bin/settings',out/'settings'),
                                    (root/'usr/local/bin/codex-browser',out/'codex-browser'),
@@ -423,11 +445,16 @@ def main():
         assemble_runner(repo,out)
         shutil.copy2(repo/'build/pw3os/pw3_debugmount.c',out/'pw3_debugmount.c')
         crosscompile(out/'pw3_debugmount.c',out/'pw3-debugmount',target='arm-linux.3.0.35-musleabi',freestanding=True)
-        names=['alpine-os.img','pw3-debugmount','pw3os-boot-once.sh','apps','home','pw3-games','pw3-koreader','settings','codex-browser','libcodex-sdl-capture.so','verify_direct_sdl.py','libcodex-sdl-touch-input.so','codex-browser-live-frames.py','codex-browser-live-trial','codex-browser-home-preview','codex-browser-fast-frames','browser-interactive.html','codex-display-probe','codex-browser-panel-preview','codex-browser-panel-fast','codex-browser-touch-probe','codex-netsurf-test-bundle.tar.gz','koreader_update.py','2-pw3os-autoupdate.lua']
-        (out/'SHA256SUMS').write_text(''.join(f'{sha256(out/n)}  {n}\n' for n in names))
+        names=['alpine-os.img','pw3-debugmount','pw3os-boot-once.sh','apps','home',*GAME_SOURCES,'pw3-koreader','settings','codex-browser','libcodex-sdl-capture.so','verify_direct_sdl.py','libcodex-sdl-touch-input.so','codex-browser-live-frames.py','codex-browser-live-trial','codex-browser-home-preview','codex-browser-fast-frames','browser-interactive.html','codex-display-probe','codex-browser-panel-preview','codex-browser-panel-fast','codex-browser-touch-probe','codex-netsurf-test-bundle.tar.gz','koreader_update.py','2-pw3os-autoupdate.lua']
+        checksums = {name: sha256(out/name) for name in names}
+        for name, sidecar in (("alpine-os.img", "alpine-os.img.sha256"),
+                              ("pw3-debugmount", "DEBUG_MOUNT_BRIDGE.sha256")):
+            (out/sidecar).write_text(f"{checksums[name]}  {name}\n")
+            checksums[sidecar] = sha256(out/sidecar)
+        (out/'SHA256SUMS').write_text(''.join(f'{digest}  {name}\n' for name,digest in checksums.items()))
         manifest={'project':'Codex','alpine':'3.24.3','kernel':'Amazon 3.0.35-lab126',
                   'codex_ui_upstream_commit':CODEX_UI_UPSTREAM_REF,'codex_ui_apps_included':list(('home','wifi','settings','term','splash')),
-                  'codex_ui_games_included':[],'pw3_games':['Memory Match','Sudoku'],
+                  'codex_ui_games_included':['chess'],'pw3_games':GAME_TITLES,
                   'home_menu':['Bible','KOReader','Games','Wi-Fi','Settings'],
                   'settings_submenu':['Terminal','Restart','Power off','Stock Kindle UI','Battery','About'],
                   'bible':bible_type,'koreader':KOREADER_VER,'koreader_stage_compat_included':compat,
