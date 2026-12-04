@@ -34,7 +34,7 @@ DEVICE STAGING — ATTENDED AND REVERSIBLE
    startup path and a separate copy of each working runner, helper and image.
    The candidate expects alpine-os.img.sha256 and DEBUG_MOUNT_BRIDGE.sha256,
    both generated alongside the corresponding binaries. Keep matched sets.
-3. Missing wifi.conf, or a file named OFFLINE under /mnt/base-us/pw3os,
+3. Missing wifi.conf, or a file named OFFLINE or wifi.off under /mnt/base-us/pw3os,
    selects offline Home. Keys and a Wi-Fi network are optional. An offline
    trial will have no SSH session. Plan the attended way back before arming.
 4. The stock Upstart hook consumes BOOT_ALPINE_ONCE. That installed hook is
@@ -66,7 +66,20 @@ and Home dispatch. These are seconds since kernel boot. The first e-ink frame
 must be measured separately. Remove the OFFLINE file to allow configured Wi-Fi
 on a later one-shot session.
 Persistent init logs: /mnt/base-us/pw3os/logs/alpine-own-init.log
-Heartbeats: /mnt/base-us/pw3os/logs/heartbeat.log
+Heartbeats are off by default. For an attended diagnostic boot, create
+DEBUG_HEARTBEAT next to wifi.conf. Remove it before the next normal boot.
+Settings > SSH shows the live listener. On a fresh install SSH is off even
+with authorized_keys. Stage the public keys before boot, join Wi-Fi and tap
+SSH: off to enable key-only Dropbear on port 2223. Tap SSH: on to stop new
+connections. Existing sessions can finish. The userstore SSH_ENABLED marker
+restores the preference on a later eligible boot. SSH: unavail. means the
+network/key/firewall prerequisites or controller are unavailable. SSH: saved
+means the previous preference is on but the listener is down; tap to clear.
+The existing runner owns the wlan0 firewall exception for the entire eligible
+session and removes it during cleanup. Toggling SSH does not toggle Wi-Fi.
+After a cold start with Wi-Fi off, enabling Wi-Fi schedules it for the next
+one-shot boot. Turning it off and back on during a network-capable session
+continues to disconnect/reconnect live. OFFLINE always overrides preferences.
 Upstart runner logs: /mnt/base-us/pw3os/boot-once.log
 
 WARNING: The supplied runner is adapted from the previously successful

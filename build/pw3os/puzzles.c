@@ -101,7 +101,7 @@ int main(int argc,char **argv) {
     match_deck(deck,(unsigned)time(0));
     if(sudoku_mode)draw_sudoku(); else draw_match();
     for(;;) {
-        event e=input_wait(60000);
+        event e=input_wait(-1);
         if(e.type==EV_POWER) return 0;
         if(e.type!=EV_TAP)continue;
         int x=e.ux,y=e.uy;

@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     for (;;) {
         draw_round();
         event e;
-        do { e=input_wait(60000); } while (e.type!=EV_TAP && e.type!=EV_POWER);
+        do { e=input_wait(-1); } while (e.type!=EV_TAP && e.type!=EV_POWER);
         if (e.type==EV_POWER) break;
         /* Later controls are visually on top of earlier controls. */
         for (int i=control_count-1; i>=0; --i) {

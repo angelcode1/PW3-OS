@@ -64,7 +64,7 @@ int main(int argc,char **argv) {
     if (fb_open() || fonts_load()) return 1;
     input_open(); draw_menu("Choose a game");
     for (;;) {
-        event e=input_wait(60000);
+        event e=input_wait(-1);
         if (e.type==EV_POWER) return 0;
         if (e.type!=EV_TAP) continue;
         if (hit(back,e.ux,e.uy)) return 0;

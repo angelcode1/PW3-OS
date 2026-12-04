@@ -102,6 +102,15 @@ class OfflineBootTests(unittest.TestCase):
         self.assertIn("network=offline", self.log.read_text())
         self.assertNotIn("modprobe", self.log.read_text())
 
+    def test_saved_wifi_off_skips_radio_even_with_keys(self):
+        (self.device/"wifi.conf").write_text("test")
+        (self.device/"authorized_keys").write_text("test")
+        (self.device/"wifi.off").touch()
+        self.assertEqual(self.run_session().returncode, 0)
+        calls = self.log.read_text()
+        self.assertIn("network=offline", calls)
+        self.assertNotRegex(calls, "modprobe|iptables")
+
     def test_network_failure_allows_home_and_cleanup(self):
         (self.device/"wifi.conf").write_text("test")
         (self.device/"authorized_keys").write_text("test")

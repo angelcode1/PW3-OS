@@ -228,7 +228,7 @@ B_SYS=1
 B_US=1
 # The SSH-only diagnostic requires networking. Graphical Home can run offline.
 setup_network() {
-    if [ "$SESSION" = primary ] && { [ -e "$D/OFFLINE" ] || [ ! -s "$D/wifi.conf" ]; }; then
+    if [ "$SESSION" = primary ] && { [ -e "$D/OFFLINE" ] || [ -e "$D/wifi.off" ] || [ ! -s "$D/wifi.conf" ]; }; then
         echo 'PW3_NETWORK=offline'
         return 0
     fi

@@ -52,7 +52,7 @@ GitHub Actions publishes `pw3os-apps-overlay` with the complete game set (`pw3-g
 
 ## Menu simplification
 
-The home screen shows Bible, KOReader, Games, Wi-Fi, Settings (five items). The Settings screen has a Terminal button next to Restart and Power off; it preserves stock Kindle recovery and Battery/About. Notes is not built. Deploy the overlay files to running Alpine over SSH without replacing the 768-MiB image.
+The home screen shows Bible, KOReader, Games, Wi-Fi, Settings (five items). The Settings screen has a live SSH toggle and a Terminal button next to Restart and Power off; it preserves stock Kindle recovery and Battery/About. Notes is not built. Deploy the overlay files to running Alpine over SSH without replacing the 768-MiB image.
 
 ## GNU soft-float KOReader ABI
 
@@ -97,6 +97,6 @@ private KOReader compatibility runtime can be supplied locally through PW3_STAGE
 
 A missing wifi.conf starts an offline graphical session. An empty file named
 OFFLINE beside wifi.conf also selects offline operation while preserving the
-saved credentials. Local LAN Wi-Fi and key-only SSH are optional. The debug
+saved credentials. The saved Wi-Fi off setting also skips driver setup on the next boot. SSH is off by default. With Wi-Fi configuration and public authorized_keys staged before boot, tap Settings → SSH to start or stop the listener. The selection persists on userstore. DEBUG_HEARTBEAT enables minute logging for a diagnostic session. The debug
 SSH trial still requires Wi-Fi. See README-DEPLOY.txt for timing markers and
 the boundary between filesystem checks and a hardware recovery test.

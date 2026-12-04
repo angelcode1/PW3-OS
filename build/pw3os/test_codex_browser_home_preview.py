@@ -47,10 +47,11 @@ class HomeBrowserPreview(unittest.TestCase):
         self.assertIn("browser-interactive.html",s)
         self.assertIn("codex-browser-fast-frames",s)
         self.assertNotIn("Browser Test|globe|",s)
-        self.assertIn("out/'codex-browser-home-preview'",s)
-        self.assertIn("out/'browser-interactive.html'",s)
+        from build_image import OVERLAY_PATHS
+        self.assertIn("usr/local/bin/codex-browser-home-preview", OVERLAY_PATHS)
+        self.assertIn("usr/share/codex/browser-interactive.html", OVERLAY_PATHS)
         self.assertIn("codex-browser-panel-fast.c",s)
-        self.assertIn("out/'codex-browser-panel-fast'",s)
+        self.assertIn("usr/local/bin/codex-browser-panel-fast", OVERLAY_PATHS)
 
     def test_panel_gates_home_and_ssh_separately(self):
         s=(HERE/"codex-browser-panel-preview.c").read_text()

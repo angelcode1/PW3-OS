@@ -344,16 +344,26 @@ static int want_moves;
  * Apps that are busy without touches (a terminal printing, Quill writing)
  * call idle_touch() to stay awake. */
 #define IDLE_SECS (15 * 60)
-static time_t last_input;
+static long long monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static long long idle_deadline;
 static void (*idle_hook)(void);
-static void idle_touch(void) { last_input = time(0); }
+static void idle_touch(void) { idle_deadline = monotonic_ms() + IDLE_SECS * 1000; }
+static int idle_wait_ms(void) {
+    if (!idle_hook) return -1;
+    if (!idle_deadline) idle_touch();
+    long long remaining = idle_deadline - monotonic_ms();
+    return remaining > 0 ? (int)remaining : 0;
+}
 static void idle_check(void) {
-    if (!last_input) idle_touch();
-    if (idle_hook && time(0) - last_input >= IDLE_SECS) { idle_hook(); idle_touch(); }
+    if (idle_wait_ms() == 0) { idle_hook(); idle_touch(); }
 }
 
 static void evq_push(event e) {
-    last_input = time(0);
+    idle_touch();
     int next = (evq_tail + 1) % EVQ;
     if (next != evq_head) { evq[evq_tail] = e; evq_tail = next; }
 }
@@ -363,6 +373,7 @@ static void input_events(int quiet);
 /* Drops waiting taps (after a child app, or when the page changes under
  * the finger), but still follows the finger so the position stays right. */
 static void input_drain(void) {
+    idle_touch();
     input_events(1);
     t_down = 0;
     evq_head = evq_tail = 0;
@@ -403,13 +414,21 @@ static void input_events(int quiet) {
 
 /* Waits up to timeout_ms (-1 for ever) for the next event. */
 static event input_wait(int timeout_ms) {
-    /* Waiting for ever is done a minute at a time, so idle sleep can step in. */
+    long long deadline = timeout_ms < 0 ? 0 : monotonic_ms() + timeout_ms;
     while (evq_head == evq_tail) {
-        int step = timeout_ms < 0 || timeout_ms > 60000 ? 60000 : timeout_ms;
+        int step = idle_wait_ms();
+        if (timeout_ms >= 0) {
+            long long remaining = deadline - monotonic_ms();
+            int wait = remaining > 0 ? (int)remaining : 0;
+            if (step < 0 || wait < step) step = wait;
+        }
         struct pollfd p[2] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}};
-        if (poll(p, 2, step) > 0) { input_read(); continue; }
-        idle_check();
-        if (timeout_ms >= 0 && (timeout_ms -= step) <= 0) break;
+        int result = poll(p, 2, step);
+        if (result < 0 && errno == EINTR) continue;
+        if (result < 0) break;
+        if (result > 0) input_read();
+        if (evq_head == evq_tail) idle_check();
+        if (timeout_ms >= 0 && monotonic_ms() >= deadline) break;
     }
     if (evq_head == evq_tail) return (event){EV_NONE, 0, 0, 0, 0};
     event e = evq[evq_head];

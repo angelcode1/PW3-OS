@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 from offline_inputs import local_input
 from game_build import GAME_SOURCES, GAME_TITLES, build_games
-from settings_integration import patch_settings
+from settings_integration import patch_settings, patch_wifi
 from codex_home import patch_codex_home
 from codex_frontpage import patch_codex_frontpage
 from codex_sleep import patch_codex_sleep
@@ -32,6 +32,30 @@ VPLS = {'web':'engwebp_vpl.zip', 'kjv':'eng-kjv_vpl.zip', 'asv':'eng-asv_vpl.zip
 PKGS = ['dropbear','dropbear-scp','dropbear-dbclient','busybox-extras',
         'wpa_supplicant','tzdata','curl','ca-certificates','python3',
         'python3-pyc','libstdc++','libgcc','gcompat','font-dejavu',NETSURF_PACKAGE]
+
+OVERLAY_PATHS = [
+    *(f'usr/local/bin/{name}' for name in GAME_SOURCES),
+    'etc/own/apps',
+    'usr/local/bin/home',
+    'usr/local/bin/pw3-koreader',
+    'usr/local/bin/settings',
+    'usr/local/bin/pw3-ssh',
+    'usr/local/bin/codex-browser',
+    'usr/local/lib/codex/libcodex-sdl-capture.so',
+    'usr/local/lib/codex/verify_direct_sdl.py',
+    'usr/local/lib/codex/libcodex-sdl-touch-input.so',
+    'usr/local/lib/codex/codex-browser-live-frames.py',
+    'usr/local/bin/codex-browser-live-trial',
+    'usr/local/bin/codex-browser-home-preview',
+    'usr/local/bin/codex-browser-fast-frames',
+    'usr/share/codex/browser-interactive.html',
+    'usr/local/bin/codex-display-probe',
+    'usr/local/bin/codex-browser-panel-preview',
+    'usr/local/bin/codex-browser-panel-fast',
+    'usr/local/bin/codex-browser-touch-probe',
+    'usr/local/lib/pw3os/koreader_update.py',
+    'usr/local/lib/pw3os/2-pw3os-autoupdate.lua',
+]
 
 
 def run(*cmd, cwd=None, acceptable=(0,)):
@@ -241,6 +265,10 @@ def install_codex_core(repo,work,root):
     # ui.h includes "sleep.h" from its own directory. Patch the pinned
     # checkout header directly so Home and every other screen share the same
     # Codex sleep wording; never alter the actual suspend/wake implementation.
+    input_header = upstream/'src/ui/eink.h'
+    if sha256(input_header) != 'be3cc6997471f74ac335293768f40f03ad3892feeac0e8e0e4ff78c67bfb12e1':
+        raise RuntimeError('Pinned input header changed; reconcile the local PW3 version')
+    shutil.copyfile(repo/'build/pw3os/games/ui/eink.h', input_header)
     sleep_header=upstream/'src/ui/sleep.h'
     sleep_header.write_text(patch_codex_sleep(sleep_header.read_text()))
     apps=('home','wifi','settings','term','splash')  # Core Home utilities
@@ -252,12 +280,16 @@ def install_codex_core(repo,work,root):
         if name == 'home':
             content = patch_codex_home(content)
             content = patch_codex_frontpage(content)
+        if name == 'wifi':
+            content = patch_wifi(content)
         if name == 'settings':
             content = patch_settings(content)
         patched.write_text(content)
         source=patched
         crosscompile(source,bindir/name,extra=('-I'+str(upstream/'src/ui'),
                      '-I'+str(upstream/'third_party/stb')))
+    crosscompile(repo/'build/pw3os/pw3-ssh.c',bindir/'pw3-ssh',
+                 target='arm-linux.3.0.35-musleabi',extra=('-s',))
     build_games(repo, bindir, crosscompile)
     fonts=root/'usr/share/fonts/inkwell';fonts.mkdir(parents=True,exist_ok=True)
     for f in (upstream/'fonts').glob('*.ttf'):shutil.copy2(f,fonts/f.name)
@@ -409,43 +441,16 @@ def main():
             '-E','root_owner=0:0','-d',root,img,f'{size}M')
         run('e2fsck','-fn',img,acceptable=(0,))
         # Small on-device overlay: deploy via Alpine SSH without replacing the 768-MiB image.
-        for name in GAME_SOURCES:
-            shutil.copy2(root/'usr/local/bin'/name, out/name)
-        for source,destination in ((root/'etc/own/apps',out/'apps'),
-                                   (root/'usr/local/bin/home',out/'home'),
-                                   (root/'usr/local/bin/pw3-koreader',out/'pw3-koreader'),
-                                   (root/'usr/local/bin/settings',out/'settings'),
-                                   (root/'usr/local/bin/codex-browser',out/'codex-browser'),
-                                   (root/'usr/local/lib/codex/libcodex-sdl-capture.so',
-                                    out/'libcodex-sdl-capture.so'),
-                                   (root/'usr/local/lib/codex/verify_direct_sdl.py',
-                                    out/'verify_direct_sdl.py'),
-                                   (root/'usr/local/lib/codex/libcodex-sdl-touch-input.so',
-                                    out/'libcodex-sdl-touch-input.so'),
-                                   (root/'usr/local/lib/codex/codex-browser-live-frames.py',
-                                    out/'codex-browser-live-frames.py'),
-                                   (root/'usr/local/bin/codex-browser-live-trial',
-                                    out/'codex-browser-live-trial'),
-                                   (root/'usr/local/bin/codex-browser-home-preview',
-                                    out/'codex-browser-home-preview'),
-                                   (root/'usr/local/bin/codex-browser-fast-frames',
-                                    out/'codex-browser-fast-frames'),
-                                   (root/'usr/share/codex/browser-interactive.html',
-                                    out/'browser-interactive.html'),
-                                   (root/'usr/local/bin/codex-display-probe',out/'codex-display-probe'),
-                                   (root/'usr/local/bin/codex-browser-panel-preview',
-                                    out/'codex-browser-panel-preview'),
-                                   (root/'usr/local/bin/codex-browser-panel-fast',
-                                    out/'codex-browser-panel-fast'),
-                                   (root/'usr/local/bin/codex-browser-touch-probe',
-                                    out/'codex-browser-touch-probe'),
-                                   (root/'usr/local/lib/pw3os/koreader_update.py',out/'koreader_update.py'),
-                                   (root/'usr/local/lib/pw3os/2-pw3os-autoupdate.lua',out/'2-pw3os-autoupdate.lua')):
-            shutil.copy2(source,destination)
+        overlay_names = []
+        for relative in OVERLAY_PATHS:
+            source = root/relative
+            shutil.copy2(source, out/source.name)
+            overlay_names.append(source.name)
         assemble_runner(repo,out)
         shutil.copy2(repo/'build/pw3os/pw3_debugmount.c',out/'pw3_debugmount.c')
         crosscompile(out/'pw3_debugmount.c',out/'pw3-debugmount',target='arm-linux.3.0.35-musleabi',freestanding=True)
-        names=['alpine-os.img','pw3-debugmount','pw3os-boot-once.sh','apps','home',*GAME_SOURCES,'pw3-koreader','settings','codex-browser','libcodex-sdl-capture.so','verify_direct_sdl.py','libcodex-sdl-touch-input.so','codex-browser-live-frames.py','codex-browser-live-trial','codex-browser-home-preview','codex-browser-fast-frames','browser-interactive.html','codex-display-probe','codex-browser-panel-preview','codex-browser-panel-fast','codex-browser-touch-probe','codex-netsurf-test-bundle.tar.gz','koreader_update.py','2-pw3os-autoupdate.lua']
+        names = ['alpine-os.img', 'pw3-debugmount', 'pw3os-boot-once.sh',
+                 'codex-netsurf-test-bundle.tar.gz', *overlay_names]
         checksums = {name: sha256(out/name) for name in names}
         for name, sidecar in (("alpine-os.img", "alpine-os.img.sha256"),
                               ("pw3-debugmount", "DEBUG_MOUNT_BRIDGE.sha256")):
@@ -456,7 +461,7 @@ def main():
                   'codex_ui_upstream_commit':CODEX_UI_UPSTREAM_REF,'codex_ui_apps_included':list(('home','wifi','settings','term','splash')),
                   'codex_ui_games_included':['chess'],'pw3_games':GAME_TITLES,
                   'home_menu':['Bible','KOReader','Games','Wi-Fi','Settings'],
-                  'settings_submenu':['Terminal','Restart','Power off','Stock Kindle UI','Battery','About'],
+                  'settings_submenu':['Terminal','SSH','Restart','Power off','Stock Kindle UI','Battery','About'],
                   'bible':bible_type,'koreader':KOREADER_VER,'koreader_stage_compat_included':compat,
                   'koreader_runtime_verified':False,'display_runtime_verified':False,
                   'image_mib':size,'alpine_packages':packages,'browser':browser}

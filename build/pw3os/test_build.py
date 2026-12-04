@@ -68,6 +68,8 @@ class TestBuild(unittest.TestCase):
 static rect restart_btn, off_btn, kindle_btn;
 int bw = (W - 2 * MARGIN - 40) / 2;
 off_btn = (rect){MARGIN + bw + 40, 210, bw, 110};
+kindle_btn = (rect){MARGIN, 350, W - 2 * MARGIN, 110};
+pill(kindle_btn, "Open the stock Kindle UI once", 0);
 pill(off_btn, "Power off", 0);
 else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
 if (hit(off_btn, e.x, e.y)) return 12;

@@ -64,10 +64,10 @@ def verify_netsurf_closure(index_paths, selected):
         for p in entry.get("p", "").split():
             providers.setdefault(p.split("=")[0], name)
     installed = set(ROOTFS_BASE)
-    for name, entry in by_name.items():
-        # apkdeps emits repo/package-version; never infer names by splitting '-'.
-        if any(item.endswith("/" + name + "-" + entry["V"]) for item in selected):
-            installed.add(name)
+    # Compare complete package-version strings once per index entry.
+    selected_versions = {item.split("/", 1)[1] for item in selected}
+    installed.update(name for name, entry in by_name.items()
+                     if name + "-" + entry["V"] in selected_versions)
     queue = [NETSURF_PACKAGE]
     visited = set()
     while queue:

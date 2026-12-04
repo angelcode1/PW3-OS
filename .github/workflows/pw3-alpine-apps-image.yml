@@ -2,9 +2,15 @@ name: PW3-OS Alpine 3.24.3 image with Bible, KOReader and puzzles
 on:
   push:
     branches:
+      - main
       - feature/pw3-bible-reader
       - build/pw3-alpine-integrated
       - feature/codex-branding-browser
+    paths:
+      - 'build/pw3os/**'
+      - 'apps/pw3-bible/**'
+      - '.github/workflows/pw3-alpine-apps-image.yml'
+  pull_request:
     paths:
       - 'build/pw3os/**'
       - 'apps/pw3-bible/**'
@@ -144,6 +150,7 @@ jobs:
             out/pw3os/pw3-chess
             out/pw3os/pw3-koreader
             out/pw3os/settings
+            out/pw3os/pw3-ssh
             out/pw3os/codex-browser
             out/pw3os/libcodex-sdl-capture.so
             out/pw3os/verify_direct_sdl.py
