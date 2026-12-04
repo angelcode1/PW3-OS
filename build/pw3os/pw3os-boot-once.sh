@@ -1,9 +1,12 @@
 #!/bin/sh
 # Batch 4.2: association-gated Alpine SSH trial for Alpine SSH session on Amazon kernel 3.0.35-lab126.
-# Separate writable debug image; no stock root/kernel/Upstart edits, no reboot.
+# Separate writable debug image; no stock root/kernel/Upstart edits.
 # The installed one-shot Upstart job consumes the marker and owns boot.log.
 # On a verified complete cleanup, return stock even if SSH/network startup fails.
 # On UNVERIFIED cleanup, exit nonzero: existing Upstart hook blocks stock startup.
+# Primary sessions are persistent: the runner re-creates the hook's marker so
+# every boot enters Alpine. A failed attempt reboots into Alpine again; the
+# third consecutive failure leaves the marker unset and stock Kindle continues.
 set -u
 SESSION=debug
 BB=/bin/busybox
@@ -27,6 +30,10 @@ B_SYS=0
 B_US=0
 FIREWALL_RULE=0
 FW_BIN=''
+MARK=$D/BOOT_ALPINE_ONCE
+FAILS=$D/BOOT_FAILURES
+PERSIST=0
+ATTEMPT=0
 
 ensure_no_session() {
     if [ -e "$LOCK" ] || [ -L "$LOCK" ]; then
@@ -34,7 +41,7 @@ ensure_no_session() {
         exit 7
     fi
 }
-preflight_fail() { ensure_no_session; echo "HOLD: $*" >&2; echo 'RESULT: DEBUG_PREFLIGHT_FAILED_STOCK_CONTINUES'; exit 0; }
+preflight_fail() { ensure_no_session; echo "HOLD: $*" >&2; echo 'RESULT: DEBUG_PREFLIGHT_FAILED_STOCK_CONTINUES'; persist_failed; exit 0; }
 trial_fail() { echo "HOLD: $*" >&2; exit 3; }
 is_mounted() {
     while read -r dev mp typ opts rest; do
@@ -55,6 +62,77 @@ boot_mark() {
 require_mount_table() {
     [ -r /proc/mounts ] || { echo 'HOLD: MOUNT_TABLE_UNREADABLE' >&2; exit 7; }
     read -r first_mount < /proc/mounts || { echo 'HOLD: MOUNT_TABLE_EMPTY' >&2; exit 7; }
+}
+rearm() {
+    if "$BB" touch "$MARK" && "$BB" sync; then
+        echo 'RESULT: BOOT_ALPINE_ONCE_REARMED'
+    else
+        echo 'PW3_PERSIST: rearm failed; next boot is stock' >&2
+    fi
+}
+write_failures() {
+    echo "$1" > "$FAILS.tmp" && "$BB" mv -f "$FAILS.tmp" "$FAILS" && "$BB" sync
+}
+# BOOT_FAILURES counts consecutive unsuccessful attempts. It is written before
+# each attempt, so a crash or power loss also counts. Re-arming happens before
+# the attempt for the same reason. A stored 3 means a previous fallback; the
+# runner only runs again if someone re-armed by hand, so start afresh.
+persist_start() {
+    [ "$SESSION" = primary ] || return 0
+    if [ -e "$MARK" ] || [ -L "$MARK" ]; then
+        # The hook has not consumed the marker before running us; re-arming
+        # could be undone by the hook, so keep the one-shot behaviour.
+        echo 'PW3_PERSIST=off_marker_not_consumed'
+        return 0
+    fi
+    previous=0
+    if [ -e "$FAILS" ]; then read -r previous < "$FAILS" || previous=x; fi
+    case "$previous" in
+        0|1|2) ATTEMPT=$((previous + 1)) ;;
+        3) ATTEMPT=1 ;;
+        *) ATTEMPT=3 ;;
+    esac
+    write_failures "$ATTEMPT" || { echo 'PW3_PERSIST=off_counter_write_failed'; return 0; }
+    PERSIST=1
+    echo "PW3_BOOT_ATTEMPT=$ATTEMPT"
+    [ "$ATTEMPT" -ge 3 ] || rearm
+}
+persist_succeeded() {
+    [ "$PERSIST" -eq 1 ] || return 0
+    write_failures 0 || echo 'PW3_PERSIST: failure counter reset failed' >&2
+    rearm
+}
+persist_failed() {
+    [ "$PERSIST" -eq 1 ] || return 0
+    if [ "$ATTEMPT" -ge 3 ]; then
+        echo 'RESULT: THIRD_CONSECUTIVE_FAILURE_STOCK_CONTINUES'
+        return 0
+    fi
+    # A signal usually means the system is shutting down; never turn a
+    # shutdown into a reboot. The attempt stays counted for the next boot.
+    if [ "$stop_requested" -ne 0 ]; then
+        echo 'PW3_PERSIST: interrupted; no reboot'
+        return 0
+    fi
+    echo "RESULT: BOOT_ATTEMPT_${ATTEMPT}_FAILED_REBOOTING"
+    "$BB" sync
+    # If the reboot never takes effect, stock continues with the marker armed.
+    if /sbin/reboot; then "$BB" sleep 120; fi
+    echo 'PW3_PERSIST: reboot did not happen; stock continues' >&2
+}
+# After a verified clean unmount the image is consistent; record its new digest
+# so the next boot accepts this state and still rejects any later change.
+reseal_image() {
+    [ "$SESSION" = primary ] && [ "$MOUNTED" -eq 1 ] || return 0
+    boot_mark reseal_start
+    sealed=$("$BB" sha256sum "$IMG") || { echo 'PW3_RESEAL: image hash failed' >&2; return 0; }
+    if echo "${sealed%% *}  ${IMG##*/}" > "$IMG.sha256.tmp" &&
+        "$BB" mv -f "$IMG.sha256.tmp" "$IMG.sha256" && "$BB" sync; then
+        echo 'RESULT: IMAGE_RESEALED'
+    else
+        echo 'PW3_RESEAL: manifest update failed' >&2
+    fi
+    boot_mark reseal_done
 }
 cleanup() {
     trial_exit_status=$?
@@ -125,12 +203,15 @@ cleanup() {
     if [ "$CREATED" -eq 1 ]; then "$BB" rmdir "$R" || { echo 'HOLD: MOUNTPOINT_RMDIR_FAILED' >&2; exit 9; }; fi
     if [ "$COPIED" -eq 1 ]; then "$BB" rm -f "$BIN" || { echo 'HOLD: TEMP_HELPER_REMOVE_FAILED' >&2; exit 9; }; fi
     "$BB" sync
+    reseal_image
     "$BB" rmdir "$LOCK" || { echo 'HOLD: SESSION_LOCK_RELEASE_FAILED' >&2; exit 9; }
     echo 'RESULT: DEBUG_EXT3_BIND_AND_LOOP_CLEANLY_RELEASED'
     if [ "$trial_exit_status" -eq 0 ]; then
         echo 'RESULT: ALPINE_SSH_DEBUG_SESSION_PASS_STOCK_CONTINUES'
+        persist_succeeded
     else
         echo "RESULT: ALPINE_SSH_DEBUG_SESSION_ERROR_RC=${trial_exit_status}_SAFE_STOCK_FALLBACK"
+        persist_failed
     fi
     # An SSH failure after successful cleanup is NOT a reason to block Amazon.
     exit 0
@@ -144,10 +225,6 @@ while read -r dev mp typ opts rest; do
 done < /proc/mounts || exit 7
 boot_mark preflight
 [ -x "$BB" ] && [ -d "$D" ] || preflight_fail 'BASE_ENV_MISSING'
-[ ! -e "$R" ] && [ ! -L "$R" ] && [ ! -e "$BIN" ] && [ ! -L "$BIN" ] || preflight_fail 'STALE_MOUNT_OR_HELPER'
-[ -s "$IMG" ] && [ -s "$D/alpine-debug.img.sha256" ] || preflight_fail 'DEBUG_IMAGE_NOT_STAGED'
-[ -s "$SRC" ] && [ -s "$D/DEBUG_MOUNT_BRIDGE.sha256" ] || preflight_fail 'DEBUG_MOUNT_HELPER_NOT_STAGED'
-[ "$SESSION" = primary ] || [ -s "$D/wifi.conf" ] || preflight_fail 'WIFI_CONF_MISSING'
 base_ok=0
 while read -r dev mp fs opts rest; do
     if [ "$mp" = /mnt/base-us ]; then
@@ -156,6 +233,11 @@ while read -r dev mp fs opts rest; do
     fi
 done < /proc/mounts
 [ "$base_ok" -eq 1 ] || preflight_fail 'USERSTORE_MOUNT_ABSENT'
+persist_start
+[ ! -e "$R" ] && [ ! -L "$R" ] && [ ! -e "$BIN" ] && [ ! -L "$BIN" ] || preflight_fail 'STALE_MOUNT_OR_HELPER'
+[ -s "$IMG" ] && [ -s "$D/alpine-debug.img.sha256" ] || preflight_fail 'DEBUG_IMAGE_NOT_STAGED'
+[ -s "$SRC" ] && [ -s "$D/DEBUG_MOUNT_BRIDGE.sha256" ] || preflight_fail 'DEBUG_MOUNT_HELPER_NOT_STAGED'
+[ "$SESSION" = primary ] || [ -s "$D/wifi.conf" ] || preflight_fail 'WIFI_CONF_MISSING'
 read -r expected_image image_filename image_extra < "$D/alpine-debug.img.sha256" || preflight_fail 'IMAGE_HASH_MANIFEST_READ'
 [ "$image_filename" = alpine-debug.img ] && [ -z "$image_extra" ] || preflight_fail 'IMAGE_HASH_MANIFEST_FORMAT'
 boot_mark hash_image_start

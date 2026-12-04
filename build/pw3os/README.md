@@ -42,7 +42,7 @@ Chess uses the pinned MIT Inkwell engine. The other games use PW3-OS code.
 
 ## Boot/recovery
 
-Reuse the **existing verified one-shot Upstart hook** on the Kindle. Do not overwrite Amazon bootloader/kernel/partitions. The image is a new separate file (`alpine-os.img`). Do not switch it in until the earlier Batch 4.4 cleanup and stock fallback are confirmed. See `README-DEPLOY.txt` in the generated artifact. The graphical and KOReader integration remain unverified on physical hardware.
+Reuse the **existing verified one-shot Upstart hook** on the Kindle. Do not overwrite Amazon bootloader/kernel/partitions. The image is a new separate file (`alpine-os.img`). Do not switch it in until the earlier Batch 4.4 cleanup and stock fallback are confirmed. See `README-DEPLOY.txt` in the generated artifact. Once armed, the runner keeps re-arming that hook so every boot enters Alpine; the third consecutive failed boot falls back to stock (README-DEPLOY.txt, steps 4–6). The graphical and KOReader integration remain unverified on physical hardware.
 
 Upstream references: [Inkwell v1.2.0](https://github.com/pragyaangaur/Inkwell/tree/v1.2.0) (MIT); [KOReader v2026.07.1](https://github.com/koreader/koreader/releases/tag/v2026.07.1); [Alpine Linux 3.24.3](https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/armv7/).
 

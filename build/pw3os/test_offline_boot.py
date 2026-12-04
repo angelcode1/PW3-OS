@@ -25,7 +25,8 @@ echo "bb $*" >> "$TRACE"
 case "$1" in
   sleep|sync) exit 0 ;;
   modprobe) exit 1 ;;
-  chroot) echo "network=$PW3_NETWORK" >> "$TRACE"; sleep "${APP_SLEEP:-0}"; exit "${APP_RC:-0}" ;;
+  chroot) echo "network=$PW3_NETWORK" >> "$TRACE"; [ -z "$APP_WRITE" ] || echo changed >> "$APP_WRITE"
+          sleep "${APP_SLEEP:-0}"; exit "${APP_RC:-0}" ;;
   losetup) if [ "$2" = "$OTHER_LOOP" ]; then echo "$2: (exact/path/alpine-os.img)"; exit 0; fi
     case "$2:$#" in
     -d:3) rm "$LOOP_STATE" ;;
@@ -34,6 +35,10 @@ case "$1" in
   esac ;;
   *) exec "$@" ;;
 esac
+"""
+
+REBOOT = """#!/bin/sh
+echo reboot >> "$TRACE"
 """
 
 
@@ -52,7 +57,8 @@ class OfflineBootTests(unittest.TestCase):
         self.log.touch()
         self.loop = self.root / "loop1"
         self.loop.touch()
-        for name, contents in (("busybox", BUSYBOX), ("base/pw3os/pw3-debugmount", HELPER)):
+        for name, contents in (("busybox", BUSYBOX), ("base/pw3os/pw3-debugmount", HELPER),
+                               ("reboot", REBOOT)):
             path = self.root / name
             path.write_text(contents)
             path.chmod(0o755)
@@ -76,6 +82,7 @@ class OfflineBootTests(unittest.TestCase):
             ('-b "$candidate"', '-f "$candidate"'), ("/sys/class/net", str(self.root / "net")),
             ("/sbin/modprobe", str(self.root / "modprobe")), ("/bin/modprobe", str(self.root / "modprobe")),
             ("/sbin/iptables", str(self.root / "iptables")), ("/bin/iptables", str(self.root / "iptables")),
+            ("/sbin/reboot", str(self.root / "reboot")),
         ):
             src = src.replace(original, substitute)
         self.runner.write_text(src)
@@ -133,6 +140,97 @@ class OfflineBootTests(unittest.TestCase):
         self.assertIn("ipt -I INPUT", calls)
         self.assertIn("ipt -D INPUT", calls)
 
+    # ---- persistent boot ----------------------------------------------------
+    def failures(self):
+        return (self.device/"BOOT_FAILURES").read_text().strip()
+
+    def armed(self):
+        return (self.device/"BOOT_ALPINE_ONCE").exists()
+
+    def rebooted(self):
+        return "reboot" in self.log.read_text().split()
+
+    def test_success_rearms_resets_and_reseals(self):
+        (self.device/"BOOT_FAILURES").write_text("2\n")
+        image = self.device/"alpine-os.img"
+        result = self.run_session(APP_WRITE=str(image))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PW3_BOOT_ATTEMPT=3", result.stdout)
+        self.assertIn("IMAGE_RESEALED", result.stdout)
+        self.assertEqual(self.failures(), "0")
+        self.assertTrue(self.armed())
+        self.assertFalse(self.rebooted())
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        self.assertEqual((self.device/"alpine-os.img.sha256").read_text(),
+                         f"{digest}  alpine-os.img\n")
+        # The resealed image is accepted on the next boot.
+        (self.device/"BOOT_ALPINE_ONCE").unlink()
+        again = self.run_session()
+        self.assertIn("PINNED_DEBUG_IMAGE_AND_MOUNT_HELPER_HASH_PASS", again.stdout)
+
+    def test_home_stock_request_keeps_next_boot_in_alpine(self):
+        result = self.run_session(APP_RC="10")
+        self.assertIn("HOME_REQUEST_10_RELEASE_TO_STOCK", result.stdout)
+        self.assertTrue(self.armed())
+        self.assertEqual(self.failures(), "0")
+        self.assertFalse(self.rebooted())
+
+    def test_first_and_second_failures_reboot_armed(self):
+        for attempt in ("1", "2"):
+            self.log.write_text("")
+            result = self.run_session(APP_RC="13")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"BOOT_ATTEMPT_{attempt}_FAILED_REBOOTING", result.stdout)
+            self.assertEqual(self.failures(), attempt)
+            self.assertTrue(self.armed())
+            self.assertTrue(self.rebooted())
+            self.assertFalse((self.root/"attached").exists())
+            (self.device/"BOOT_ALPINE_ONCE").unlink()  # the hook consumes it
+
+    def test_third_consecutive_failure_falls_back_to_stock(self):
+        (self.device/"BOOT_FAILURES").write_text("2\n")
+        result = self.run_session(APP_RC="13")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("THIRD_CONSECUTIVE_FAILURE_STOCK_CONTINUES", result.stdout)
+        self.assertEqual(self.failures(), "3")
+        self.assertFalse(self.armed())
+        self.assertFalse(self.rebooted())
+
+    def test_manual_rearm_after_fallback_starts_afresh(self):
+        (self.device/"BOOT_FAILURES").write_text("3\n")
+        result = self.run_session()
+        self.assertIn("PW3_BOOT_ATTEMPT=1", result.stdout)
+        self.assertEqual(self.failures(), "0")
+
+    def test_unreadable_counter_is_a_last_attempt(self):
+        (self.device/"BOOT_FAILURES").write_text("junk\n")
+        result = self.run_session(APP_RC="13")
+        self.assertIn("THIRD_CONSECUTIVE_FAILURE_STOCK_CONTINUES", result.stdout)
+        self.assertFalse(self.armed())
+
+    def test_preflight_failure_counts_and_reboots(self):
+        (self.device/"alpine-os.img").write_text("changed")
+        result = self.run_session()
+        self.assertIn("IMAGE_SHA256_MISMATCH", result.stderr)
+        self.assertIn("BOOT_ATTEMPT_1_FAILED_REBOOTING", result.stdout)
+        self.assertTrue(self.armed())
+        self.assertTrue(self.rebooted())
+        self.assertNotIn("IMAGE_RESEALED", result.stdout)
+
+    def test_unconsumed_marker_keeps_one_shot(self):
+        (self.device/"BOOT_ALPINE_ONCE").touch()
+        result = self.run_session(APP_RC="13")
+        self.assertIn("PW3_PERSIST=off_marker_not_consumed", result.stdout)
+        self.assertFalse((self.device/"BOOT_FAILURES").exists())
+        self.assertFalse(self.rebooted())
+
+    def test_unverified_cleanup_never_reboots(self):
+        result = self.run_session(FAIL=str(self.live), APP_RC="13")
+        self.assertEqual(result.returncode, 7)
+        self.assertFalse(self.rebooted())
+        self.assertNotIn("IMAGE_RESEALED", result.stdout)
+        self.assertTrue(self.armed())
+
     def test_corrupt_image_never_attached(self):
         (self.device/"alpine-os.img").write_text("changed")
         result = self.run_session()
@@ -183,6 +281,7 @@ class OfflineBootTests(unittest.TestCase):
         self.assertIn("SESSION_INTERRUPTED", stderr)
         self.assertIn("SAFE_STOCK_FALLBACK", stdout)
         self.assertFalse(self.live.exists())
+        self.assertNotIn("reboot", self.log.read_text().split())
         self.assertFalse((self.root/"session.lock").exists())
 
     def test_home_stock_request_is_a_normal_exit(self):

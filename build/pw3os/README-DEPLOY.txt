@@ -41,14 +41,28 @@ DEVICE STAGING — ATTENDED AND REVERSIBLE
    external to this bundle. Confirm it consumes the trigger before running
    the candidate, verify independent stock recovery and keep the known-good
    boot path accessible. The bundle contains no hook installer.
+   PERSISTENT BOOT: once armed, the runner re-creates BOOT_ALPINE_ONCE at the
+   start of every attempt, so every boot enters Alpine. This relies on the
+   hook deleting the marker BEFORE it runs the runner; if the marker is still
+   present the runner logs PW3_PERSIST=off_marker_not_consumed and stays
+   one-shot. To stop persistent boot, delete BOOT_ALPINE_ONCE from stock.
 5. The candidate verifies the entire image before attaching it writable.
-   Mounting or using ext3 can change its digest. A subsequent run may reject
-   that image. Retain a pristine, independently verified copy. Never replace
-   an expected digest simply to clear an integrity failure.
+   After each verified clean unmount the runner re-hashes the image and
+   rewrites alpine-os.img.sha256 (IMAGE_RESEALED, PW3_BOOT_UPTIME reseal_*),
+   so the next boot accepts that state and rejects any later change, such as
+   a write cut short by power loss. Retain a pristine, independently verified
+   copy. Never replace an expected digest by hand to clear an integrity failure.
 6. The runner returns control to stock after verified cleanup, including on
-   Home exit or a failed session. Uncertain detach/unmount blocks handback.
-   Power loss, stock cold-boot fallback, and real panel/input timing still
-   require device evidence. Keep the original firmware and recovery intact.
+   Home exit. Settings > Stock Kindle UI is one time only: the next boot
+   enters Alpine again. BOOT_FAILURES counts consecutive failed attempts and
+   is written before each attempt, so a crash or power loss also counts. The
+   first and second failures reboot into Alpine; the third leaves the marker
+   unset and stock continues (THIRD_CONSECUTIVE_FAILURE_STOCK_CONTINUES).
+   Re-arming by hand after that fallback starts a fresh count. A shutdown
+   signal never triggers a reboot. Uncertain detach/unmount still blocks
+   handback without rebooting. Power loss, the reboot from the stock hook,
+   stock cold-boot fallback, and real panel/input timing still require
+   device evidence. Keep the original firmware and recovery intact.
 
 RUNTIME
 -------
@@ -64,7 +78,7 @@ requires authorized_keys and a successful temporary wlan0 firewall rule.
 PW3_BOOT_UPTIME markers record preflight, image hash start/end, Alpine entry
 and Home dispatch. These are seconds since kernel boot. The first e-ink frame
 must be measured separately. Remove the OFFLINE file to allow configured Wi-Fi
-on a later one-shot session.
+on a later session.
 Persistent init logs: /mnt/base-us/pw3os/logs/alpine-own-init.log
 Heartbeats are off by default. For an attended diagnostic boot, create
 DEBUG_HEARTBEAT next to wifi.conf. Remove it before the next normal boot.
@@ -78,7 +92,7 @@ means the previous preference is on but the listener is down; tap to clear.
 The existing runner owns the wlan0 firewall exception for the entire eligible
 session and removes it during cleanup. Toggling SSH does not toggle Wi-Fi.
 After a cold start with Wi-Fi off, enabling Wi-Fi schedules it for the next
-one-shot boot. Turning it off and back on during a network-capable session
+boot. Turning it off and back on during a network-capable session
 continues to disconnect/reconnect live. OFFLINE always overrides preferences.
 Upstart runner logs: /mnt/base-us/pw3os/boot-once.log
 
