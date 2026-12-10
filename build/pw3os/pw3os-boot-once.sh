@@ -34,6 +34,9 @@ MARK=$D/BOOT_ALPINE_ONCE
 FAILS=$D/BOOT_FAILURES
 PERSIST=0
 ATTEMPT=0
+HOME_REQUEST=0
+REBOOT=reboot
+POWEROFF=poweroff
 
 ensure_no_session() {
     if [ -e "$LOCK" ] || [ -L "$LOCK" ]; then
@@ -117,8 +120,20 @@ persist_failed() {
     echo "RESULT: BOOT_ATTEMPT_${ATTEMPT}_FAILED_REBOOTING"
     "$BB" sync
     # If the reboot never takes effect, stock continues with the marker armed.
-    if /sbin/reboot; then "$BB" sleep 120; fi
+    if "$REBOOT"; then "$BB" sleep 120; fi
     echo 'PW3_PERSIST: reboot did not happen; stock continues' >&2
+}
+# Settings > Restart (11) and Power off (12) act only after verified cleanup,
+# so the image is released first. Stock Kindle UI (10) continues to stock.
+home_power_action() {
+    case "$HOME_REQUEST" in
+        11) echo 'RESULT: HOME_RESTART_REBOOTING'; "$BB" sync
+            if "$REBOOT"; then "$BB" sleep 120; fi ;;
+        12) echo 'RESULT: HOME_POWER_OFF'; "$BB" sync
+            if "$POWEROFF"; then "$BB" sleep 120; fi ;;
+        *) return 0 ;;
+    esac
+    echo 'PW3_HOME: restart or power off did not happen; stock continues' >&2
 }
 # After a verified clean unmount the image is consistent; record its new digest
 # so the next boot accepts this state and still rejects any later change.
@@ -209,6 +224,7 @@ cleanup() {
     if [ "$trial_exit_status" -eq 0 ]; then
         echo 'RESULT: ALPINE_SSH_DEBUG_SESSION_PASS_STOCK_CONTINUES'
         persist_succeeded
+        home_power_action
     else
         echo "RESULT: ALPINE_SSH_DEBUG_SESSION_ERROR_RC=${trial_exit_status}_SAFE_STOCK_FALLBACK"
         persist_failed
@@ -360,8 +376,13 @@ session_status=$?
 echo "PW3_DEBUG_ALPINE_SESSION_EXIT=$session_status"
 if [ "$SESSION" = primary ]; then
     case "$session_status" in
-        10|11|12)
-            echo "RESULT: HOME_REQUEST_${session_status}_RELEASE_TO_STOCK"
+        10)
+            echo 'RESULT: HOME_REQUEST_10_RELEASE_TO_STOCK'
+            session_status=0
+            ;;
+        11|12)
+            echo "RESULT: HOME_REQUEST_${session_status}_AFTER_RELEASE"
+            HOME_REQUEST=$session_status
             session_status=0
             ;;
     esac

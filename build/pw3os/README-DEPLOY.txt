@@ -53,8 +53,9 @@ DEVICE STAGING — ATTENDED AND REVERSIBLE
    a write cut short by power loss. Retain a pristine, independently verified
    copy. Never replace an expected digest by hand to clear an integrity failure.
 6. The runner returns control to stock after verified cleanup, including on
-   Home exit. Settings > Stock Kindle UI is one time only: the next boot
-   enters Alpine again. BOOT_FAILURES counts consecutive failed attempts and
+   Home exit. Settings > Stock Kindle UI is the only button that returns to
+   stock, one time only: the next boot enters Alpine again. Restart and Power
+   off release and reseal the image, then reboot (into Alpine) or power off. BOOT_FAILURES counts consecutive failed attempts and
    is written before each attempt, so a crash or power loss also counts. The
    first and second failures reboot into Alpine; the third leaves the marker
    unset and stock continues (THIRD_CONSECUTIVE_FAILURE_STOCK_CONTINUES).

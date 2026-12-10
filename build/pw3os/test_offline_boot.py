@@ -40,6 +40,9 @@ esac
 REBOOT = """#!/bin/sh
 echo reboot >> "$TRACE"
 """
+POWEROFF = """#!/bin/sh
+echo poweroff >> "$TRACE"
+"""
 
 
 class OfflineBootTests(unittest.TestCase):
@@ -58,7 +61,7 @@ class OfflineBootTests(unittest.TestCase):
         self.loop = self.root / "loop1"
         self.loop.touch()
         for name, contents in (("busybox", BUSYBOX), ("base/pw3os/pw3-debugmount", HELPER),
-                               ("reboot", REBOOT)):
+                               ("reboot", REBOOT), ("poweroff", POWEROFF)):
             path = self.root / name
             path.write_text(contents)
             path.chmod(0o755)
@@ -82,7 +85,8 @@ class OfflineBootTests(unittest.TestCase):
             ('-b "$candidate"', '-f "$candidate"'), ("/sys/class/net", str(self.root / "net")),
             ("/sbin/modprobe", str(self.root / "modprobe")), ("/bin/modprobe", str(self.root / "modprobe")),
             ("/sbin/iptables", str(self.root / "iptables")), ("/bin/iptables", str(self.root / "iptables")),
-            ("/sbin/reboot", str(self.root / "reboot")),
+            ("REBOOT=reboot", f"REBOOT={self.root / 'reboot'}"),
+            ("POWEROFF=poweroff", f"POWEROFF={self.root / 'poweroff'}"),
         ):
             src = src.replace(original, substitute)
         self.runner.write_text(src)
@@ -172,8 +176,37 @@ class OfflineBootTests(unittest.TestCase):
         result = self.run_session(APP_RC="10")
         self.assertIn("HOME_REQUEST_10_RELEASE_TO_STOCK", result.stdout)
         self.assertTrue(self.armed())
+        self.assertNotIn("poweroff", self.log.read_text().split())
         self.assertEqual(self.failures(), "0")
         self.assertFalse(self.rebooted())
+
+    def test_settings_restart_reboots_after_release(self):
+        result = self.run_session(APP_RC="11")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn("HOME_RESTART_REBOOTING", result.stdout)
+        self.assertEqual(calls.split().count("reboot"), 1)
+        self.assertNotIn("poweroff", calls)
+        # Image released and resealed before the reboot command.
+        self.assertLess(calls.index("losetup -d"), calls.index("\nreboot"))
+        self.assertIn("IMAGE_RESEALED", result.stdout)
+        self.assertTrue(self.armed())
+        self.assertEqual(self.failures(), "0")
+
+    def test_settings_power_off_after_release(self):
+        result = self.run_session(APP_RC="12")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn("HOME_POWER_OFF", result.stdout)
+        self.assertIn("poweroff", calls.split())
+        self.assertNotIn("reboot", calls.split())
+        self.assertLess(calls.index("losetup -d"), calls.index("\npoweroff"))
+        self.assertTrue(self.armed())
+
+    def test_restart_waits_for_verified_cleanup(self):
+        result = self.run_session(FAIL=str(self.live), APP_RC="11")
+        self.assertEqual(result.returncode, 7)
+        self.assertNotIn("reboot", self.log.read_text().split())
 
     def test_first_and_second_failures_reboot_armed(self):
         for attempt in ("1", "2"):
